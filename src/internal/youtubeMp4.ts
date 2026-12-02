@@ -4,7 +4,8 @@ import {
   VideoSearchResult,
 } from "../interfaces/types";
 import youtubeScrap from "./youtubeScrap";
-import ytdl from "@distube/ytdl-core";
+import { Quality } from "@distube/ytdl-core";
+import { ytdlFor } from "./ytdl";
 import { validateFileName } from "../tools/utils";
 import { createWriteStream } from "fs";
 
@@ -27,10 +28,13 @@ class YoutubeMp4 {
   }
 
   async start(): Promise<Mp4Response> {
-    const video = ytdl(this.VideoInfo?.id!, {
-      quality: "highest",
-      filter: "audioandvideo",
-      agent: ytdl.createAgent(this.options?.cookies || []),
+    // Files with audio and video together come from the embedded and TV clients now.
+    const video = ytdlFor(this.options.cookies, true).download(this.VideoInfo?.id!, {
+      quality: Quality.Highest,
+      filter: (format) =>
+        format.hasVideo &&
+        format.hasAudio &&
+        (format.container === "mp4" || !format.container),
     });
 
     let path = "";

@@ -1,5 +1,10 @@
-import ytdl from "@distube/ytdl-core";
 import { Stream } from "stream";
+
+/** One cookie of a browser export; extra fields (domain, path…) are ignored. */
+export type Cookie = { name: string; value: string; [key: string]: unknown };
+
+/** A cookie export or a ready `Cookie` header of a signed-in YouTube session. */
+export type Cookies = Cookie[] | string;
 
 type Options = {
   limit?: number;
@@ -11,7 +16,7 @@ type Options = {
   cover?: Boolean;
   timeout?: number;
   //custom cookies
-  cookies?: ytdl.Cookie[];
+  cookies?: Cookies;
 };
 
 export type Mp3Options = Options & {
