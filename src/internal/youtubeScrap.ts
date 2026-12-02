@@ -1,5 +1,5 @@
 import { Client, MusicClient, MusicSongCompact } from "youtubei";
-import ytdl, { validateURL, getURLVideoID } from "@distube/ytdl-core";
+import { parseVideoId } from "@distube/ytdl-core";
 import {
   MusicSearchParams as ItemSearchParams,
   MusicSearchResult,
@@ -13,11 +13,9 @@ export interface Options {
 }
 
 class YoutubeScrap {
+  /** The video ID of a YouTube URL; anything else (a bare ID included) comes back as is and is searched. */
   private getVideoId(q: string): string {
-    if (validateURL(q)) {
-      return getURLVideoID(q);
-    }
-    return q;
+    return parseVideoId(q) ?? q;
   }
 
   private changeImageResolution(
@@ -46,7 +44,7 @@ class YoutubeScrap {
               sortBy: "relevance",
             });
 
-      if (result.duration > limit) return null;
+      if (!result || result.duration > limit) return null;
 
       const thumbnail = result?.thumbnails[result.thumbnails.length - 1].url;
 
@@ -61,7 +59,8 @@ class YoutubeScrap {
         ) as string,
         id: result.id as string,
         duration: result.duration as string,
-        channel: result.channel.name as string,
+        // YouTube's search results stopped carrying the channel (youtubei 1.8.x leaves it undefined).
+        channel: (result.channel?.name ?? "Unknown") as string,
         description: result.description as string,
         uploaded: result.uploadedAt as string,
         views: result.viewCount as string,

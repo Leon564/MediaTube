@@ -6,11 +6,11 @@ import youtubeScrap from "./youtubeScrap";
 import Jimp from "jimp";
 import Ffmpeg from "fluent-ffmpeg";
 import readline from "readline";
-import ytdl from "@distube/ytdl-core";
+import { Quality } from "@distube/ytdl-core";
 import sanitize from "sanitize-filename";
 import validator from "validator";
 import { Readable } from "stream";
-import progress from "progress-stream";
+import { ytdlFor } from "./ytdl";
 class YoutubeMp3 {
   constructor(private options: Mp3Options) {
     this.options.OfficialAudio = this.options.OfficialAudio !== false;
@@ -41,12 +41,20 @@ class YoutubeMp3 {
       ? `${this.options.path}/${sanitize(song?.title!)}.mp3`
       : `${tmpdir}/${sanitize(song?.title!)}.mp3`;
 
-      
-    const video = ytdl(song?.id!, {
-      quality: "highest",
-      //filter: "audioonly",
-      filter: (format: any) => format.hasVideo && format.hasAudio && (format.container === 'mp4' || !format.container),
-      agent: ytdl.createAgent(this.options?.cookies || []),
+    const progressTitle = song.title;
+    const video = ytdlFor(this.options.cookies).download(song.id, {
+      quality: this.options.AudioQuality || Quality.HighestAudio,
+      // Audio alone first; a file with video too only if no client offers that.
+      filter: [{ hasAudio: true, hasVideo: false }, { hasAudio: true }],
+      onProgress: ({ downloaded, total }) => {
+        if (!process.stdout.isTTY) return;
+        readline.cursorTo(process.stdout, 0);
+        const pct = total ? Math.floor((downloaded / total) * 100) : undefined;
+        process.stdout.write(
+          `${progressTitle} ${pct === undefined ? `${downloaded} bytes` : `${pct}%`} downloaded`
+        );
+        if (pct === 100) process.stdout.write("\n");
+      },
     });
 
     const chanel = (song?.channel || "Unknown")
@@ -197,39 +205,35 @@ class YoutubeMp3 {
         `artist=${artist}`,
       ];
 
-      video.on("error", (err) => {
-        reject(err);
-      });
+      // `timeout` is how long the download may go without receiving bytes before it gives up.
+      let stall: NodeJS.Timeout | undefined;
+      const armStall = () => {
+        clearTimeout(stall);
+        stall = setTimeout(
+          () => video.destroy(new Error(`Download stalled for ${timeout} ms`)),
+          timeout
+        );
+      };
+      const finish = (error?: Error) => {
+        clearTimeout(stall);
+        error ? reject(error) : resolve(path);
+      };
 
-      video.on("response", (httpResponse) => {
-        const str = progress({
-          length: parseInt(httpResponse.headers["content-length"]),
-          time: timeout,
+      video.on("data", armStall);
+      video.on("error", (err) => finish(err));
+      armStall();
+
+      Ffmpeg({ source: video })
+        .audioBitrate(audioBitRate)
+        .outputOptions(...outputOptions)
+        .toFormat("mp3")
+        .audioCodec("libmp3lame")
+        .save(path)
+        .on("end", () => finish())
+        .on("error", (err) => {
+          video.destroy();
+          finish(err);
         });
-
-        str.on("progress", function (progress) {
-          readline.cursorTo(process.stdout, 0);
-          process.stdout.write(
-            `${title} ${progress.percentage}% downloaded, ${progress.runtime}ms elapsed`
-          );
-          if (progress.percentage === 100) {
-            process.stdout.write("\n");
-          }
-        });
-
-        Ffmpeg({ source: video.pipe(str) })
-          .audioBitrate(audioBitRate)
-          .outputOptions(...outputOptions)
-          .toFormat("mp3")
-          .audioCodec("libmp3lame")
-          .save(path)
-          .on("end", () => {
-            resolve(path);
-          })
-          .on("error", (err) => {
-            reject(err);
-          });
-      });
     });
   }
 }
